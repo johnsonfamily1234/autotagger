@@ -271,6 +271,66 @@ function createTagUI(tagData) {
   document.body.appendChild(mainContainer);
 }
 
+/**
+ * Extract tag suggestions from LangGraph response
+ * Adapts the LangGraph V2 response format to work with the existing UI
+ * @param {Object} lgData - The full LangGraph response
+ * @returns {Object} - Tag data organized by category
+ */
+function extractTagsFromLangGraphResponse(lgData) {
+  // eslint-disable-next-line no-console
+  console.log('Extracting tags from LangGraph response...');
+
+  // The response structure from your example shows:
+  // lgData has finalTagSuggestions with nested categories
+
+  const tagData = {
+    experience_level: [],
+    topics: [],
+    tasks: [],
+    tools_features: [],
+    creative_fields: [],
+    product: [],
+  };
+
+  try {
+    // Look for finalTagSuggestions in the response
+    const finalSuggestions = lgData.finalTagSuggestions;
+
+    if (!finalSuggestions) {
+      // eslint-disable-next-line no-console
+      console.warn('No finalTagSuggestions found in response');
+      return tagData;
+    }
+
+    // Map each category from LangGraph format to our UI format
+    Object.keys(tagData).forEach((category) => {
+      if (finalSuggestions[category] && Array.isArray(finalSuggestions[category])) {
+        // Extract tag names from the array of tag objects
+        tagData[category] = finalSuggestions[category].map((tag) => (
+          // Each tag should have a tag_name property
+          tag.tag_name || tag.name || tag
+        ));
+      }
+    });
+
+    // Also handle skill_level if it exists (might be a single value)
+    if (finalSuggestions.skill_level) {
+      tagData.experience_level = Array.isArray(finalSuggestions.skill_level)
+        ? finalSuggestions.skill_level
+        : [finalSuggestions.skill_level];
+    }
+
+    // eslint-disable-next-line no-console
+    console.log('Extracted tag data:', tagData);
+    return tagData;
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('Error extracting tags:', error);
+    return tagData;
+  }
+}
+
 (async function init() {
   // eslint-disable-next-line no-unused-vars
   const { context, token, actions } = await DA_SDK;
@@ -319,51 +379,100 @@ function createTagUI(tagData) {
   console.log('\n=== FULL CONTENT FOR LLM ===');
   console.log(contentForLLM);
 
-  const API_KEY = 'CCHomeMLRepo1';
-  const DEV_URL = 'https://cchome-dev.adobe.io/int/v1/models';
+  // ============================================
+  // LangGraph V2 AutoTagger Implementation
+  // ============================================
 
-  const headers = {
-    'content-type': 'application/json',
-    'x-api-key': API_KEY,
-  };
+  const LANGGRAPH_URL = 'http://localhost:2024/runs/wait';
 
-  const requestBodyString = JSON.stringify({
-    endpoint: 'content-tagging-v1',
-    contentType: 'application/json',
-    payload: {
-      data: {
-        text: contentForLLM,
-        ID: `${org}/${repo}/${path}`,
-        product: 'Photoshop',
+  // eslint-disable-next-line no-console
+  console.log('=== CALLING LANGGRAPH V2 AUTOTAGGER ===');
+  // eslint-disable-next-line no-console
+  console.log('Content length:', contentForLLM.length);
+  // eslint-disable-next-line no-console
+  console.log('Content ID:', `${org}/${repo}/${path}`);
+
+  // Create request body for LangGraph server
+  const langgraphRequest = {
+    assistant_id: 'agent',
+    input: {
+      messages: [
+        {
+          role: 'user',
+          content: 'Process this content for tagging',
+        },
+      ],
+    },
+    config: {
+      configurable: {
+        thread_id: `autotagger-${Date.now()}`, // Unique thread ID for this request
+        workflowPath: 'raw_content',
+        content: contentForLLM,
+        title: doc.querySelector('title')?.textContent || `${org}/${repo}/${path}`,
+        responseFormat: 'json',
       },
     },
-  });
-
-  // Create the full request options
-  const requestOptions = {
-    method: 'POST',
-    headers,
-    body: requestBodyString,
+    streamMode: ['values'],
   };
 
-  const res = await fetch(DEV_URL, requestOptions);
+  // eslint-disable-next-line no-console
+  console.log('Request body:', JSON.stringify(langgraphRequest, null, 2));
 
-  const raw = await res.text().catch((textError) => {
-    console.error('[AutoTagger v1] Failed to read response body:', textError);
-    return '';
-  });
+  try {
+    // Make the request to LangGraph server
+    const lgResponse = await fetch(LANGGRAPH_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(langgraphRequest),
+    });
 
-  const json = raw ? JSON.parse(raw) : {};
-  console.log('[AutoTagger v1] Parsed response keys', Object.keys(json ?? {}));
+    if (!lgResponse.ok) {
+      throw new Error(`LangGraph request failed: ${lgResponse.status} ${lgResponse.statusText}`);
+    }
 
-  console.log('json: ', json);
+    const lgData = await lgResponse.json();
 
-  const atV1Data = json.data;
+    // eslint-disable-next-line no-console
+    console.log('=== LANGGRAPH RESPONSE ===');
+    // eslint-disable-next-line no-console
+    console.log('Full response:', lgData);
 
-  console.log('atV1Data: ', atV1Data);
+    // Extract tag suggestions from the response
+    const tagData = extractTagsFromLangGraphResponse(lgData);
 
-  // Create UI elements to display the extracted tags
-  createTagUI(atV1Data);
+    // eslint-disable-next-line no-console
+    console.log('=== EXTRACTED TAG DATA ===');
+    // eslint-disable-next-line no-console
+    console.log('Tag data:', tagData);
+
+    // Create UI elements to display the extracted tags
+    createTagUI(tagData);
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('=== LANGGRAPH ERROR ===');
+    // eslint-disable-next-line no-console
+    console.error('Error:', error);
+
+    // Show error in UI
+    const errorContainer = document.createElement('div');
+    errorContainer.style.cssText = `
+      padding: 20px;
+      background-color: #ffebee;
+      border: 2px solid #c62828;
+      border-radius: 8px;
+      margin: 20px;
+      font-family: Arial, sans-serif;
+    `;
+    errorContainer.innerHTML = `
+      <h2 style="color: #c62828; margin-top: 0;">AutoTagger Error</h2>
+      <p><strong>Failed to connect to LangGraph server.</strong></p>
+      <p>Make sure the server is running at ${LANGGRAPH_URL}</p>
+      <p>Error: ${error.message}</p>
+    `;
+    document.body.appendChild(errorContainer);
+  }
 
   // Original functionality preserved
   const metaBlock = doc.querySelector('.metadata');
