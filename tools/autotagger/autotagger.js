@@ -19,7 +19,7 @@ function getTags(metaBlock) {
 function extractMetadata(doc) {
   const metadata = {};
   const metaBlock = doc.querySelector('.metadata');
-  
+
   if (metaBlock) {
     const rows = [...metaBlock.querySelectorAll(':scope > div')];
     rows.forEach((row) => {
@@ -31,7 +31,7 @@ function extractMetadata(doc) {
       }
     });
   }
-  
+
   return metadata;
 }
 
@@ -47,79 +47,71 @@ function extractContentForLLM(doc) {
     'header', 'nav', 'footer', 'aside',
     '.header', '.nav', '.footer', '.sidebar',
     'script', 'style', 'noscript',
-    '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]'
+    '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]',
   ];
-  
+
   // Primary content containers to prioritize
   const contentSelectors = [
     'main', 'article', '.content', '.main-content',
-    '[role="main"]', '[role="article"]'
+    '[role="main"]', '[role="article"]',
   ];
-  
-  let contentContainer = null;
-  
+
   // Try to find primary content container
-  for (const selector of contentSelectors) {
-    contentContainer = doc.querySelector(selector);
-    if (contentContainer) break;
-  }
-  
-  // Fallback to body if no main content container found
-  if (!contentContainer) {
-    contentContainer = doc.body;
-  }
-  
+  const contentContainer = contentSelectors
+    .map((selector) => doc.querySelector(selector))
+    .find((element) => element) || doc.body;
+
   // Clone the container to avoid modifying original
   const workingContainer = contentContainer.cloneNode(true);
-  
+
   // Remove excluded elements
-  excludeSelectors.forEach(selector => {
+  excludeSelectors.forEach((selector) => {
     const elementsToRemove = workingContainer.querySelectorAll(selector);
-    elementsToRemove.forEach(el => el.remove());
+    elementsToRemove.forEach((el) => el.remove());
   });
-  
+
   // Extract text content with some structure preservation
   const extractedContent = {
     fullText: '',
     headings: [],
     paragraphs: [],
     lists: [],
-    metadata: extractMetadata(doc)
+    metadata: extractMetadata(doc),
   };
-  
+
   // Extract headings (h1-h6)
   const headings = workingContainer.querySelectorAll('h1, h2, h3, h4, h5, h6');
-  headings.forEach(heading => {
+  headings.forEach((heading) => {
     const text = heading.textContent.trim();
     if (text) {
       extractedContent.headings.push({
         level: heading.tagName.toLowerCase(),
-        text: text
+        text,
       });
     }
   });
-  
+
   // Extract paragraphs
   const paragraphs = workingContainer.querySelectorAll('p');
-  paragraphs.forEach(p => {
+  paragraphs.forEach((p) => {
     const text = p.textContent.trim();
     if (text && text.length > 10) { // Filter out very short paragraphs
       extractedContent.paragraphs.push(text);
     }
   });
-  
+
   // Extract list items
   const listItems = workingContainer.querySelectorAll('li');
-  listItems.forEach(li => {
+  listItems.forEach((li) => {
     const text = li.textContent.trim();
     if (text) {
       extractedContent.lists.push(text);
     }
   });
-  
+
   // Create full text representation optimized for LLM
-  let fullTextParts = [];
-  
+  const fullTextParts = [];
+
   // Add metadata context
   if (Object.keys(extractedContent.metadata).length > 0) {
     fullTextParts.push('=== DOCUMENT METADATA ===');
@@ -128,68 +120,32 @@ function extractContentForLLM(doc) {
     });
     fullTextParts.push('');
   }
-  
+
   // Add main content
   fullTextParts.push('=== MAIN CONTENT ===');
-  
+
   // Get clean text from the working container
   const cleanText = workingContainer.textContent
     .replace(/\s+/g, ' ') // Normalize whitespace
     .replace(/\n\s*\n/g, '\n\n') // Normalize line breaks
     .trim();
-  
+
   fullTextParts.push(cleanText);
-  
+
   extractedContent.fullText = fullTextParts.join('\n');
-  
+
   return extractedContent;
 }
 
 /**
- * Create UI elements to display extracted tags grouped by category
- * @param {Object} tagData - The tag data from the AutoTagger API
+ * Format category names for display
+ * @param {string} categoryName - The raw category name
+ * @returns {string} - Formatted category name
  */
-function createTagUI(tagData) {
-  if (!tagData) {
-    console.log('No tag data available');
-    return;
-  }
-  
-  // Categories to display (only those with names, not IDs)
-  const categoriesToShow = ['tasks', 'tools', 'topics', 'creative_field', 'skill_level'];
-  
-  // Create main container
-  const mainContainer = document.createElement('div');
-  mainContainer.style.cssText = `
-    padding: 20px;
-    font-family: Arial, sans-serif;
-    max-width: 1200px;
-    margin: 0 auto;
-  `;
-  
-  // Add title
-  const title = document.createElement('h1');
-  title.textContent = 'AutoTagger Results';
-  title.style.cssText = `
-    color: #333;
-    border-bottom: 2px solid #0066cc;
-    padding-bottom: 10px;
-    margin-bottom: 20px;
-  `;
-  mainContainer.appendChild(title);
-  
-  // Process each category
-  categoriesToShow.forEach(category => {
-    if (tagData[category] && Array.isArray(tagData[category]) && tagData[category].length > 0) {
-      createCategorySection(mainContainer, category, tagData[category]);
-    } else if (tagData[category] && typeof tagData[category] === 'string') {
-      // Handle single values like skill_level
-      createCategorySection(mainContainer, category, [tagData[category]]);
-    }
-  });
-  
-  // Add to document body
-  document.body.appendChild(mainContainer);
+function formatCategoryName(categoryName) {
+  return categoryName
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (l) => l.toUpperCase());
 }
 
 /**
@@ -208,7 +164,7 @@ function createCategorySection(container, categoryName, tags) {
     border-radius: 8px;
     background-color: #f9f9f9;
   `;
-  
+
   // Create category title
   const categoryTitle = document.createElement('h3');
   categoryTitle.textContent = formatCategoryName(categoryName);
@@ -219,7 +175,7 @@ function createCategorySection(container, categoryName, tags) {
     font-size: 18px;
   `;
   section.appendChild(categoryTitle);
-  
+
   // Create button container
   const buttonContainer = document.createElement('div');
   buttonContainer.style.cssText = `
@@ -227,9 +183,9 @@ function createCategorySection(container, categoryName, tags) {
     flex-wrap: wrap;
     gap: 8px;
   `;
-  
+
   // Create buttons for each tag
-  tags.forEach(tag => {
+  tags.forEach((tag) => {
     const button = document.createElement('button');
     button.textContent = tag;
     button.style.cssText = `
@@ -243,155 +199,188 @@ function createCategorySection(container, categoryName, tags) {
       transition: all 0.3s ease;
       white-space: nowrap;
     `;
-    
+
     // Add hover effects
     button.addEventListener('mouseenter', () => {
       button.style.backgroundColor = '#0066cc';
       button.style.color = '#ffffff';
     });
-    
+
     button.addEventListener('mouseleave', () => {
       button.style.backgroundColor = '#ffffff';
       button.style.color = '#0066cc';
     });
-    
+
     // Add click handler (you can customize this)
     button.addEventListener('click', () => {
       console.log(`Clicked tag: ${tag} (Category: ${categoryName})`);
       // You can add more functionality here, like filtering or selection
     });
-    
+
     buttonContainer.appendChild(button);
   });
-  
+
   section.appendChild(buttonContainer);
   container.appendChild(section);
 }
 
 /**
- * Format category names for display
- * @param {string} categoryName - The raw category name
- * @returns {string} - Formatted category name
+ * Create UI elements to display extracted tags grouped by category
+ * @param {Object} tagData - The tag data from the AutoTagger API
  */
-function formatCategoryName(categoryName) {
-  return categoryName
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, l => l.toUpperCase());
+function createTagUI(tagData) {
+  if (!tagData) {
+    console.log('No tag data available');
+    return;
+  }
+
+  // Categories to display (only those with names, not IDs)
+  const categoriesToShow = ['tasks', 'tools', 'topics', 'creative_field', 'skill_level'];
+
+  // Create main container
+  const mainContainer = document.createElement('div');
+  mainContainer.style.cssText = `
+    padding: 20px;
+    font-family: Arial, sans-serif;
+    max-width: 1200px;
+    margin: 0 auto;
+  `;
+
+  // Add title
+  const title = document.createElement('h1');
+  title.textContent = 'AutoTagger Results';
+  title.style.cssText = `
+    color: #333;
+    border-bottom: 2px solid #0066cc;
+    padding-bottom: 10px;
+    margin-bottom: 20px;
+  `;
+  mainContainer.appendChild(title);
+
+  // Process each category
+  categoriesToShow.forEach((category) => {
+    if (tagData[category] && Array.isArray(tagData[category]) && tagData[category].length > 0) {
+      createCategorySection(mainContainer, category, tagData[category]);
+    } else if (tagData[category] && typeof tagData[category] === 'string') {
+      // Handle single values like skill_level
+      createCategorySection(mainContainer, category, [tagData[category]]);
+    }
+  });
+
+  // Add to document body
+  document.body.appendChild(mainContainer);
 }
 
 (async function init() {
-	// eslint-disable-next-line no-unused-vars
-	const { context, token, actions } = await DA_SDK;
-	console.log('DA Context:', context);
+  // eslint-disable-next-line no-unused-vars
+  const { context, token, actions } = await DA_SDK;
+  console.log('DA Context:', context);
 
-	const { org, repo, path } = context;
+  const { org, repo, path } = context;
 
-	const pagePath = `https://admin.da.live/source/${org}/${repo}/${path}.html`;
+  const pagePath = `https://admin.da.live/source/${org}/${repo}/${path}.html`;
 
-	const opts = {headers: {Authorization: `Bearer ${token}`}};
+  const opts = { headers: { Authorization: `Bearer ${token}` } };
 
-	const page = await fetch(pagePath, opts);
-	const pageData = await page.text();
+  const page = await fetch(pagePath, opts);
+  const pageData = await page.text();
 
-	const parser = new DOMParser();
-	const doc = parser.parseFromString(pageData, 'text/html');
-	console.log('Parsed document:', doc);
-	
-	// Extract content for LLM processing
-	const extractedContent = extractContentForLLM(doc);
-	
-	// Store as const for further use
-	const contentForLLM = extractedContent.fullText;
-	
-	// Comprehensive logging
-	console.log('=== EXTRACTED CONTENT FOR LLM ===');
-	console.log('Full text length:', contentForLLM.length);
-	console.log('Content preview (first 500 chars):', contentForLLM.substring(0, 500) + '...');
-	
-	console.log('\n=== CONTENT BREAKDOWN ===');
-	console.log('Metadata:', extractedContent.metadata);
-	console.log('Headings found:', extractedContent.headings.length);
-	console.log('Paragraphs found:', extractedContent.paragraphs.length);
-	console.log('List items found:', extractedContent.lists.length);
-	
-	console.log('\n=== HEADINGS ===');
-	extractedContent.headings.forEach((heading, index) => {
-		console.log(`${index + 1}. [${heading.level.toUpperCase()}] ${heading.text}`);
-	});
-	
-	console.log('\n=== SAMPLE PARAGRAPHS ===');
-	extractedContent.paragraphs.slice(0, 3).forEach((paragraph, index) => {
-		console.log(`${index + 1}. ${paragraph.substring(0, 100)}...`);
-	});
-	
-	console.log('\n=== FULL CONTENT FOR LLM ===');
-	console.log(contentForLLM);
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(pageData, 'text/html');
+  console.log('Parsed document:', doc);
 
-	const API_KEY = "CCHomeMLRepo1";
-	const DEV_URL = "https://cchome-dev.adobe.io/int/v1/models";
+  // Extract content for LLM processing
+  const extractedContent = extractContentForLLM(doc);
 
-	const headers = {
-		"content-type": "application/json",
-		"x-api-key": API_KEY,
-	};
+  // Store as const for further use
+  const contentForLLM = extractedContent.fullText;
 
-	const requestBodyString = JSON.stringify({
-		endpoint: 'content-tagging-v1',
-		contentType: 'application/json',
-		payload: {
-			data: {
-				text: contentForLLM,
-				ID: '${org}/${repo}/${path}',
-				product: 'Photoshop'
-			}
-		}
-	})
+  // Comprehensive logging
+  console.log('=== EXTRACTED CONTENT FOR LLM ===');
+  console.log('Full text length:', contentForLLM.length);
+  console.log('Content preview (first 500 chars):', `${contentForLLM.substring(0, 500)}...`);
 
-	// Create the full request options
-	const requestOptions = {
-		method: "POST",
-		headers,
-		body: requestBodyString,
-	};
+  console.log('\n=== CONTENT BREAKDOWN ===');
+  console.log('Metadata:', extractedContent.metadata);
+  console.log('Headings found:', extractedContent.headings.length);
+  console.log('Paragraphs found:', extractedContent.paragraphs.length);
+  console.log('List items found:', extractedContent.lists.length);
 
-	const res = await fetch(DEV_URL, requestOptions);
+  console.log('\n=== HEADINGS ===');
+  extractedContent.headings.forEach((heading, index) => {
+    console.log(`${index + 1}. [${heading.level.toUpperCase()}] ${heading.text}`);
+  });
 
-	const raw = await res.text().catch((textError) => {
-		console.error("[AutoTagger v1] Failed to read response body:", textError);
-		return "";
-	});
+  console.log('\n=== SAMPLE PARAGRAPHS ===');
+  extractedContent.paragraphs.slice(0, 3).forEach((paragraph, index) => {
+    console.log(`${index + 1}. ${paragraph.substring(0, 100)}...`);
+  });
 
-	const json = raw ? JSON.parse(raw) : {};
-	console.log("[AutoTagger v1] Parsed response keys", Object.keys(json ?? {}));
+  console.log('\n=== FULL CONTENT FOR LLM ===');
+  console.log(contentForLLM);
 
-	console.log('json: ', json);
-	
-	const atV1Data = json.data;
+  const API_KEY = 'CCHomeMLRepo1';
+  const DEV_URL = 'https://cchome-dev.adobe.io/int/v1/models';
 
-	console.log('atV1Data: ', atV1Data);
-	
-	// Create UI elements to display the extracted tags
-	createTagUI(atV1Data);
+  const headers = {
+    'content-type': 'application/json',
+    'x-api-key': API_KEY,
+  };
 
-	// Original functionality preserved
-	const metaBlock = doc.querySelector('.metadata');
+  const requestBodyString = JSON.stringify({
+    endpoint: 'content-tagging-v1',
+    contentType: 'application/json',
+    payload: {
+      data: {
+        text: contentForLLM,
+        ID: `${org}/${repo}/${path}`,
+        product: 'Photoshop',
+      },
+    },
+  });
 
-	const tagsRow = getTags(metaBlock);
+  // Create the full request options
+  const requestOptions = {
+    method: 'POST',
+    headers,
+    body: requestBodyString,
+  };
 
-	const tagsValel = tagsRow.querySelectorAll('p')[1];
+  const res = await fetch(DEV_URL, requestOptions);
 
-	tagsValel.textContent = 'Photoshop, Education, Generate stuff';
-	
-	const body = new FormData();
+  const raw = await res.text().catch((textError) => {
+    console.error('[AutoTagger v1] Failed to read response body:', textError);
+    return '';
+  });
+
+  const json = raw ? JSON.parse(raw) : {};
+  console.log('[AutoTagger v1] Parsed response keys', Object.keys(json ?? {}));
+
+  console.log('json: ', json);
+
+  const atV1Data = json.data;
+
+  console.log('atV1Data: ', atV1Data);
+
+  // Create UI elements to display the extracted tags
+  createTagUI(atV1Data);
+
+  // Original functionality preserved
+  const metaBlock = doc.querySelector('.metadata');
+
+  const tagsRow = getTags(metaBlock);
+
+  const tagsValel = tagsRow.querySelectorAll('p')[1];
+
+  tagsValel.textContent = 'Photoshop, Education, Generate stuff';
+
+  const body = new FormData();
 
   const html = doc.body.outerHTML;
   const data = new Blob([html], { type: 'text/html' });
   body.append('data', data);
 
-	const postOpts = {...opts, body, method: 'POST'};
+  const postOpts = { ...opts, body, method: 'POST' };
 
-	fetch(pagePath, postOpts);
-
-	
-
+  fetch(pagePath, postOpts);
 }());
