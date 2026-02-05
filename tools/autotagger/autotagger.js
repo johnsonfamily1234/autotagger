@@ -234,8 +234,18 @@ function createTagUI(tagData) {
     return;
   }
 
-  // Categories to display (only those with names, not IDs)
-  const categoriesToShow = ['tasks', 'tools', 'topics', 'creative_field', 'skill_level'];
+  // Categories to display in the specified order
+  const categoriesToShow = ['product', 'creative_fields', 'topics', 'tasks', 'tools_features', 'experience_level', 'new_tags'];
+
+  // Debug: Log the tagData structure
+  // eslint-disable-next-line no-console
+  console.log('*TAG UI CREATION*');
+  // eslint-disable-next-line no-console
+  console.log('Available categories in tagData:', Object.keys(tagData));
+  // eslint-disable-next-line no-console
+  console.log('Categories to show:', categoriesToShow);
+  // eslint-disable-next-line no-console
+  console.log('Full tagData:', tagData);
 
   // Create main container
   const mainContainer = document.createElement('div');
@@ -259,11 +269,21 @@ function createTagUI(tagData) {
 
   // Process each category
   categoriesToShow.forEach((category) => {
+    // eslint-disable-next-line no-console
+    console.log(`Processing category: ${category}, data:`, tagData[category]);
+
     if (tagData[category] && Array.isArray(tagData[category]) && tagData[category].length > 0) {
+      // eslint-disable-next-line no-console
+      console.log(`Creating section for ${category} with ${tagData[category].length} tags`);
       createCategorySection(mainContainer, category, tagData[category]);
     } else if (tagData[category] && typeof tagData[category] === 'string') {
       // Handle single values like skill_level
+      // eslint-disable-next-line no-console
+      console.log(`Creating section for ${category} with single value:`, tagData[category]);
       createCategorySection(mainContainer, category, [tagData[category]]);
+    } else {
+      // eslint-disable-next-line no-console
+      console.log(`Skipping ${category} - no data or empty array`);
     }
   });
 
@@ -290,6 +310,7 @@ function extractTagsFromLangGraphResponse(lgData) {
     tools_features: [],
     creative_fields: [],
     product: [],
+    new_tags: [],
   };
 
   try {
@@ -339,6 +360,11 @@ function extractTagsFromLangGraphResponse(lgData) {
           if (typeof tag === 'string') return tag;
           return tag.tag_name || tag.name || tag.title || String(tag);
         });
+        // eslint-disable-next-line no-console
+        console.log(`Mapped ${category}:`, tagData[category]);
+      } else {
+        // eslint-disable-next-line no-console
+        console.log(`No data for ${category} or not an array:`, finalSuggestions[category]);
       }
     });
 
@@ -554,116 +580,438 @@ async function streamTagsFromLangGraph(threadId, content, title, onUpdate, onCom
 }
 
 /**
- * Create a progress UI for streaming updates
+ * Create SVG icon for workflow steps
+ * @param {string} type - The type of icon (setup, themes, product, tags, classify, validate)
+ * @returns {string} - SVG markup
+ */
+function createWorkflowIcon(type) {
+  const iconMap = {
+    setup: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M12 1v6m0 6v6m11-7h-6m-6 0H1m15.5-6.5l-4.2 4.2M7.7 16.3l-4.2 4.2m0-8.4l4.2 4.2m8.4 4.2l4.2-4.2"/>
+    </svg>`,
+    themes: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
+      <circle cx="12" cy="13" r="3"/>
+    </svg>`,
+    product: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+      <line x1="7" y1="7" x2="7.01" y2="7"/>
+    </svg>`,
+    tags: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+      <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+      <path d="M9 14l2 2 4-4"/>
+    </svg>`,
+    classify: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <polygon points="12,2 2,7 12,12 22,7 12,2"/>
+      <polyline points="2,17 12,22 22,17"/>
+      <polyline points="2,12 12,17 22,12"/>
+    </svg>`,
+    validate: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M9 12l2 2 4-4"/>
+      <path d="M21 12c-1.5 0-3-1-3-3s1.5-3 3-3 3 1 3 3-1.5 3-3 3"/>
+      <path d="M3 12c1.5 0 3-1 3-3s-1.5-3-3-3-3 1-3 3 1.5 3 3 3"/>
+      <path d="M12 3c0 1.5-1 3-3 3s-3-1.5-3-3 1-3 3-3 3 1.5 3 3"/>
+      <path d="M12 21c0-1.5 1-3 3-3s3 1.5 3 3-1 3-3 3-3-1.5-3-3"/>
+    </svg>`,
+  };
+  return iconMap[type] || iconMap.setup;
+}
+
+/**
+ * Create a workflow roadmap UI for streaming updates
  * @returns {Object} - UI elements and update functions
  */
-function createStreamingUI() {
-  // Create main progress container
-  const progressContainer = document.createElement('div');
-  progressContainer.style.cssText = `
-    padding: 20px;
-    font-family: Arial, sans-serif;
+function createWorkflowRoadmapUI() {
+  // Define the workflow steps based on the message analysis
+  const workflowSteps = [
+    { id: 'setup', label: 'Setup', description: 'Workflow Setup' },
+    { id: 'themes', label: 'Extract', description: 'Theme Extraction' },
+    { id: 'product', label: 'Infer', description: 'Product Inference' },
+    { id: 'tags', label: 'Retrieve', description: 'Tag Retrieval' },
+    { id: 'classify', label: 'Classify', description: 'LLM Classification' },
+    { id: 'validate', label: 'Validate', description: 'Final Validation' },
+  ];
+
+  // Create main container
+  const container = document.createElement('div');
+  container.style.cssText = `
+    padding: 30px;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     max-width: 1200px;
     margin: 20px auto;
-    border: 2px solid #0066cc;
-    border-radius: 8px;
-    background-color: #f0f7ff;
+    border: 2px solid #e1e5e9;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
   `;
 
   // Create title
   const title = document.createElement('h2');
-  title.textContent = 'Processing Content with LangGraph (Streaming)';
+  title.textContent = 'AutoTagger Workflow Progress';
   title.style.cssText = `
-    color: #0066cc;
-    margin-top: 0;
-    margin-bottom: 15px;
+    color: #1e293b;
+    margin: 0 0 30px 0;
+    text-align: center;
+    font-size: 24px;
+    font-weight: 600;
   `;
-  progressContainer.appendChild(title);
+  container.appendChild(title);
 
-  // Create progress text
-  const progressText = document.createElement('p');
-  progressText.textContent = 'Initializing...';
-  progressText.style.cssText = `
-    font-size: 16px;
-    margin-bottom: 15px;
-    color: #333;
-  `;
-  progressContainer.appendChild(progressText);
-
-  // Create progress bar container
-  const progressBarContainer = document.createElement('div');
-  progressBarContainer.style.cssText = `
-    width: 100%;
-    height: 20px;
-    background-color: #ddd;
-    border-radius: 10px;
-    overflow: hidden;
-    margin-bottom: 15px;
+  // Create roadmap container
+  const roadmapContainer = document.createElement('div');
+  roadmapContainer.style.cssText = `
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: relative;
+    margin-bottom: 30px;
+    padding: 0 20px;
   `;
 
-  const progressBar = document.createElement('div');
-  progressBar.style.cssText = `
+  // Create connecting line (connects centers of first and last icons)
+  const connectingLine = document.createElement('div');
+  connectingLine.style.cssText = `
+    position: absolute;
+    top: 30px;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: #e2e8f0;
+    z-index: 1;
+    border-radius: 2px;
+    margin: 0 calc(100% / 12);
+  `;
+  roadmapContainer.appendChild(connectingLine);
+
+  // Create progress line
+  const progressLine = document.createElement('div');
+  progressLine.style.cssText = `
+    position: absolute;
+    top: 30px;
+    left: calc(100% / 12);
     width: 0%;
-    height: 100%;
-    background-color: #0066cc;
-    transition: width 0.3s ease;
+    height: 3px;
+    background: linear-gradient(90deg, #10b981, #059669);
+    z-index: 2;
+    border-radius: 2px;
+    transition: width 0.6s ease-in-out;
   `;
-  progressBarContainer.appendChild(progressBar);
-  progressContainer.appendChild(progressBarContainer);
+  roadmapContainer.appendChild(progressLine);
 
-  // Create updates list
-  const updatesList = document.createElement('ul');
-  updatesList.style.cssText = `
+  const stepElements = [];
+
+  // Create step elements
+  workflowSteps.forEach((step) => {
+    const stepElement = document.createElement('div');
+    stepElement.style.cssText = `
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      z-index: 3;
+      position: relative;
+    `;
+
+    // Create icon container
+    const iconContainer = document.createElement('div');
+    iconContainer.style.cssText = `
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: #f8fafc;
+      border: 3px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+      position: relative;
+      transition: all 0.3s ease;
+    `;
+
+    // Add icon
+    const icon = document.createElement('div');
+    icon.innerHTML = createWorkflowIcon(step.id);
+    icon.style.cssText = `
+      width: 24px;
+      height: 24px;
+      color: #64748b;
+      transition: color 0.3s ease;
+    `;
+    iconContainer.appendChild(icon);
+
+    // Create status indicator (initially hidden)
+    const statusIndicator = document.createElement('div');
+    statusIndicator.style.cssText = `
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transform: scale(0.5);
+      transition: all 0.3s ease;
+    `;
+    iconContainer.appendChild(statusIndicator);
+
+    // Create label
+    const label = document.createElement('div');
+    label.textContent = step.label;
+    label.style.cssText = `
+      font-size: 14px;
+      font-weight: 600;
+      color: #64748b;
+      text-align: center;
+      margin-bottom: 4px;
+      transition: color 0.3s ease;
+    `;
+
+    // Create description
+    const description = document.createElement('div');
+    description.textContent = step.description;
+    description.style.cssText = `
+      font-size: 12px;
+      color: #94a3b8;
+      text-align: center;
+      max-width: 80px;
+      line-height: 1.3;
+    `;
+
+    stepElement.appendChild(iconContainer);
+    stepElement.appendChild(label);
+    stepElement.appendChild(description);
+    roadmapContainer.appendChild(stepElement);
+
+    stepElements.push({
+      element: stepElement,
+      iconContainer,
+      icon,
+      statusIndicator,
+      label,
+      description,
+      step,
+    });
+  });
+
+  container.appendChild(roadmapContainer);
+
+  // Create status text
+  const statusText = document.createElement('div');
+  statusText.textContent = 'Initializing workflow...';
+  statusText.style.cssText = `
+    text-align: center;
+    font-size: 16px;
+    color: #475569;
+    margin-bottom: 20px;
+    font-weight: 500;
+  `;
+  container.appendChild(statusText);
+
+  // Create message log (collapsible)
+  const logContainer = document.createElement('div');
+  logContainer.style.cssText = `
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    overflow: hidden;
+  `;
+
+  const logHeader = document.createElement('div');
+  logHeader.style.cssText = `
+    padding: 12px 16px;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: between;
+    font-size: 14px;
+    font-weight: 500;
+    color: #475569;
+  `;
+  logHeader.textContent = 'Processing Log';
+
+  const logContent = document.createElement('div');
+  logContent.style.cssText = `
+    max-height: 200px;
+    overflow-y: auto;
+    display: none;
+  `;
+
+  const messageList = document.createElement('ul');
+  messageList.style.cssText = `
     list-style: none;
     padding: 0;
     margin: 0;
-    max-height: 200px;
-    overflow-y: auto;
   `;
-  progressContainer.appendChild(updatesList);
+  logContent.appendChild(messageList);
+
+  // Toggle log visibility
+  logHeader.addEventListener('click', () => {
+    const isVisible = logContent.style.display !== 'none';
+    logContent.style.display = isVisible ? 'none' : 'block';
+    logHeader.textContent = `Processing Log ${isVisible ? '▼' : '▲'}`;
+  });
+
+  logContainer.appendChild(logHeader);
+  logContainer.appendChild(logContent);
+  container.appendChild(logContainer);
 
   // Add to document
-  document.body.appendChild(progressContainer);
+  document.body.appendChild(container);
 
-  // Return UI update functions
+  let completedSteps = 0;
+
+  // Return API
   return {
-    container: progressContainer,
-    updateProgress: (percent, text) => {
-      progressBar.style.width = `${percent}%`;
-      progressText.textContent = text;
-    },
-    addUpdate: (message, type = 'info') => {
-      const li = document.createElement('li');
-      let bgColor = '#e3f2fd';
-      let textColor = '#01579b';
-      if (type === 'success') {
-        bgColor = '#d4edda';
-        textColor = '#155724';
-      } else if (type === 'error') {
-        bgColor = '#f8d7da';
-        textColor = '#721c24';
+    container,
+
+    setStepInProgress: (stepIndex) => {
+      if (stepIndex >= 0 && stepIndex < stepElements.length) {
+        const {
+          iconContainer, icon, statusIndicator, label,
+        } = stepElements[stepIndex];
+
+        // Style as in progress
+        iconContainer.style.background = '#dbeafe';
+        iconContainer.style.borderColor = '#3b82f6';
+        icon.style.color = '#3b82f6';
+        label.style.color = '#3b82f6';
+
+        // Show spinner
+        statusIndicator.innerHTML = `
+          <div style="width: 16px; height: 16px; border: 2px solid #3b82f6; border-top: 2px solid transparent; border-radius: 50%; animation: spin 1s linear infinite;"></div>
+          <style>
+            @keyframes spin {
+              0% { transform: rotate(0deg); }
+              100% { transform: rotate(360deg); }
+            }
+          </style>
+        `;
+        statusIndicator.style.background = '#ffffff';
+        statusIndicator.style.opacity = '1';
+        statusIndicator.style.transform = 'scale(1)';
+
+        statusText.textContent = `Processing: ${stepElements[stepIndex].step.description}`;
       }
+    },
+
+    setStepComplete: (stepIndex) => {
+      if (stepIndex >= 0 && stepIndex < stepElements.length) {
+        completedSteps = Math.max(completedSteps, stepIndex + 1);
+        const {
+          iconContainer, icon, statusIndicator, label,
+        } = stepElements[stepIndex];
+
+        // Style as complete
+        iconContainer.style.background = '#d1fae5';
+        iconContainer.style.borderColor = '#10b981';
+        icon.style.color = '#10b981';
+        label.style.color = '#10b981';
+
+        // Show checkmark
+        statusIndicator.innerHTML = `
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3">
+            <polyline points="20,6 9,17 4,12"/>
+          </svg>
+        `;
+        statusIndicator.style.background = '#10b981';
+        statusIndicator.style.opacity = '1';
+        statusIndicator.style.transform = 'scale(1)';
+
+        // Update progress line - progress between icon centers
+        // Calculate progress as percentage between first and last icon centers
+        const totalSteps = stepElements.length;
+        const maxWidth = 100 - (200 / 12); // Account for margins
+        const progressWidth = stepIndex === 0 ? 0 : (stepIndex / (totalSteps - 1)) * maxWidth;
+        progressLine.style.width = `${progressWidth}%`;
+
+        if (stepIndex === stepElements.length - 1) {
+          statusText.textContent = 'Workflow completed successfully!';
+        }
+      }
+    },
+
+    setStepError: (stepIndex, errorMessage) => {
+      if (stepIndex >= 0 && stepIndex < stepElements.length) {
+        const {
+          iconContainer, icon, statusIndicator, label,
+        } = stepElements[stepIndex];
+
+        // Style as error
+        iconContainer.style.background = '#fee2e2';
+        iconContainer.style.borderColor = '#ef4444';
+        icon.style.color = '#ef4444';
+        label.style.color = '#ef4444';
+
+        // Show error icon
+        statusIndicator.innerHTML = `
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        `;
+        statusIndicator.style.background = '#ef4444';
+        statusIndicator.style.opacity = '1';
+        statusIndicator.style.transform = 'scale(1)';
+
+        statusText.textContent = `Error: ${errorMessage}`;
+      }
+    },
+
+    addLogMessage: (message, type = 'info') => {
+      const li = document.createElement('li');
+      let bgColor = '#f8fafc';
+      let textColor = '#475569';
+      let borderColor = '#e2e8f0';
+
+      if (type === 'success') {
+        bgColor = '#f0fdf4';
+        textColor = '#166534';
+        borderColor = '#bbf7d0';
+      } else if (type === 'error') {
+        bgColor = '#fef2f2';
+        textColor = '#dc2626';
+        borderColor = '#fecaca';
+      } else if (type === 'warning') {
+        bgColor = '#fffbeb';
+        textColor = '#d97706';
+        borderColor = '#fed7aa';
+      }
+
       li.style.cssText = `
-        padding: 8px;
-        margin-bottom: 5px;
-        border-radius: 4px;
-        background-color: ${bgColor};
+        padding: 12px 16px;
+        border-left: 3px solid ${borderColor};
+        background: ${bgColor};
         color: ${textColor};
+        font-size: 14px;
+        line-height: 1.4;
       `;
-      li.textContent = `${new Date().toLocaleTimeString()}: ${message}`;
-      updatesList.appendChild(li);
-      updatesList.scrollTop = updatesList.scrollHeight;
+
+      const timestamp = new Date().toLocaleTimeString();
+      li.innerHTML = `<span style="opacity: 0.6; font-size: 12px;">${timestamp}</span> ${message}`;
+
+      messageList.appendChild(li);
+      logContent.scrollTop = logContent.scrollHeight;
     },
+
+    updateStatus: (text) => {
+      statusText.textContent = text;
+    },
+
     complete: () => {
-      progressBar.style.width = '100%';
-      progressBar.style.backgroundColor = '#28a745';
-      progressText.textContent = 'Processing complete!';
-      title.textContent = 'Processing Complete';
+      statusText.textContent = 'All steps completed successfully!';
+      statusText.style.color = '#10b981';
+      progressLine.style.width = '100%';
     },
+
     error: (errorMsg) => {
-      progressBar.style.backgroundColor = '#dc3545';
-      progressText.textContent = `Error: ${errorMsg}`;
-      title.textContent = 'Processing Failed';
+      statusText.textContent = `Workflow failed: ${errorMsg}`;
+      statusText.style.color = '#ef4444';
     },
   };
 }
@@ -740,13 +1088,13 @@ function createStreamingUI() {
 
   const documentTitle = doc.querySelector('title')?.textContent || `${org}/${repo}/${path}`;
 
-  // Create streaming UI
-  const streamUI = createStreamingUI();
+  // Create workflow roadmap UI
+  const workflowUI = createWorkflowRoadmapUI();
 
   try {
     // Step 1: Generate or create a thread
-    streamUI.updateProgress(10, 'Initializing stream...');
-    streamUI.addUpdate('Setting up streaming connection');
+    workflowUI.updateStatus('Initializing stream...');
+    workflowUI.addLogMessage('Setting up streaming connection');
 
     // Option 1: Generate a unique thread ID (simpler, no API call needed)
     // The LangGraph server will create the thread automatically when we stream
@@ -755,19 +1103,10 @@ function createStreamingUI() {
     // Option 2: Uncomment to create thread via API (if server requires pre-creation)
     // const threadId = await createLangGraphThread();
 
-    streamUI.updateProgress(20, 'Starting stream...');
-    streamUI.addUpdate(`Using thread: ${threadId}`, 'success');
+    workflowUI.addLogMessage(`Using thread: ${threadId}`, 'success');
 
-    // Track progress through workflow steps
-    const workflowSteps = {
-      themeExtraction: false,
-      productInference: false,
-      tagRetrieval: false,
-      classification: false,
-      validation: false,
-    };
-
-    let progressPercent = 20;
+    // Track which messages we've seen to avoid duplicate processing
+    const processedMessageIds = new Set();
 
     // Step 2: Stream the tagging process
     await streamTagsFromLangGraph(
@@ -778,108 +1117,100 @@ function createStreamingUI() {
       (chunk) => {
         // Check what kind of update this is
         if (chunk.event === 'metadata') {
-          streamUI.addUpdate('Stream initialized', 'info');
+          workflowUI.addLogMessage('Stream initialized', 'info');
         } else if (chunk.event === 'values' && chunk.data) {
           // Extract and display messages from the state
           if (chunk.data.messages && Array.isArray(chunk.data.messages)) {
             const { messages } = chunk.data;
-            const lastMessage = messages[messages.length - 1];
 
-            // Display the latest AI message if it's new
-            if (lastMessage && lastMessage.type === 'ai' && lastMessage.content) {
-              const { content } = lastMessage;
+            // Process each message we haven't seen before
+            messages.forEach((message) => {
+              if (message.type === 'ai' && message.id && !processedMessageIds.has(message.id)) {
+                processedMessageIds.add(message.id);
 
-              // Parse the message to extract key information
-              if (content.includes('Theme Extraction Complete')) {
-                if (!workflowSteps.themeExtraction) {
-                  workflowSteps.themeExtraction = true;
-                  progressPercent = 40;
-                  streamUI.updateProgress(progressPercent, 'Theme extraction complete');
-                  streamUI.addUpdate('Theme extraction complete', 'success');
+                const { content } = message;
 
-                  // Extract theme count if available
-                  const themeMatch = content.match(/(\d+) themes? extracted/i);
-                  if (themeMatch) {
-                    streamUI.addUpdate(`Found ${themeMatch[1]} themes`, 'info');
-                  }
-                }
-              } else if (content.includes('Product inference')) {
-                if (!workflowSteps.productInference) {
-                  workflowSteps.productInference = true;
-                  progressPercent = 55;
-                  streamUI.updateProgress(progressPercent, 'Product inference complete');
-                  if (content.includes('No matching products')) {
-                    streamUI.addUpdate('No product match found', 'warning');
-                  } else {
-                    streamUI.addUpdate('Product inferred', 'success');
-                  }
-                }
-              } else if (content.includes('Tag Candidate Retrieval Complete')) {
-                if (!workflowSteps.tagRetrieval) {
-                  workflowSteps.tagRetrieval = true;
-                  progressPercent = 70;
-                  streamUI.updateProgress(progressPercent, 'Tag retrieval complete');
-                  streamUI.addUpdate('Tag candidates retrieved', 'success');
+                // Map messages to workflow steps based on content analysis
+                if (content.includes('Raw Content Workflow Setup Complete')) {
+                  workflowUI.setStepComplete(0); // Setup
+                  workflowUI.addLogMessage('Workflow setup completed', 'success');
+                } else if (content.includes('Theme Extraction Complete')) {
+                  workflowUI.setStepInProgress(1); // Start themes
+                  setTimeout(() => {
+                    workflowUI.setStepComplete(1); // Complete themes
+                    workflowUI.addLogMessage('Theme extraction completed', 'success');
 
-                  // Extract candidate count if available
-                  const candidateMatch = content.match(/(\d+) total candidates/i);
-                  if (candidateMatch) {
-                    streamUI.addUpdate(`Found ${candidateMatch[1]} candidates`, 'info');
-                  }
-                }
-              } else if (content.includes('LLM Classification Complete')) {
-                if (!workflowSteps.classification) {
-                  workflowSteps.classification = true;
-                  progressPercent = 85;
-                  streamUI.updateProgress(progressPercent, 'Classification complete');
-                  streamUI.addUpdate('LLM classification complete', 'success');
+                    // Extract theme count if available
+                    const themeMatch = content.match(/Themes Extracted: (\\d+)/);
+                    if (themeMatch) {
+                      workflowUI.addLogMessage(`Extracted ${themeMatch[1]} themes`, 'info');
+                    }
+                  }, 500);
+                } else if (content.includes('Product inferred from content')) {
+                  workflowUI.setStepInProgress(2); // Start product inference
+                  setTimeout(() => {
+                    workflowUI.setStepComplete(2); // Complete product inference
 
-                  // Extract suggestion count if available
-                  const suggestionMatch = content.match(/(\d+) total suggestions/i);
-                  if (suggestionMatch) {
-                    streamUI.addUpdate(`Generated ${suggestionMatch[1]} tag suggestions`, 'info');
-                  }
+                    // Extract product name and confidence if available
+                    const productMatch = content.match(/Product inferred from content: \*\*(.*?)\*\*/);
+                    const confidenceMatch = content.match(/Confidence: ([\d.]+)%/);
+
+                    if (productMatch && confidenceMatch) {
+                      workflowUI.addLogMessage(`Product inferred: ${productMatch[1]} (${confidenceMatch[1]}% confidence)`, 'success');
+                    } else {
+                      workflowUI.addLogMessage('Product inference completed', 'success');
+                    }
+                  }, 300);
+                } else if (content.includes('Product inference') && content.includes('No matching products')) {
+                  // Handle the old failure case if it still occurs
+                  workflowUI.setStepInProgress(2); // Start product inference
+                  setTimeout(() => {
+                    workflowUI.setStepComplete(2); // Complete product inference anyway
+                    workflowUI.addLogMessage('No product match found (threshold not met)', 'warning');
+                  }, 300);
+                } else if (content.includes('Tag Candidate Retrieval Complete')) {
+                  workflowUI.setStepInProgress(3); // Start tag retrieval
+                  setTimeout(() => {
+                    workflowUI.setStepComplete(3); // Complete tag retrieval
+                    workflowUI.addLogMessage('Tag candidates retrieved', 'success');
+
+                    // Extract candidate count if available
+                    const candidateMatch = content.match(/Total Candidates: (\\d+)/);
+                    if (candidateMatch) {
+                      workflowUI.addLogMessage(`Found ${candidateMatch[1]} tag candidates`, 'info');
+                    }
+                  }, 400);
+                } else if (content.includes('LLM Classification Complete')) {
+                  workflowUI.setStepInProgress(4); // Start classification
+                  setTimeout(() => {
+                    workflowUI.setStepComplete(4); // Complete classification
+                    workflowUI.addLogMessage('LLM classification completed', 'success');
+
+                    // Extract tag count if available
+                    const tagMatch = content.match(/Total Tags Selected: (\\d+)/);
+                    if (tagMatch) {
+                      workflowUI.addLogMessage(`Selected ${tagMatch[1]} tags`, 'info');
+                    }
+                  }, 600);
+                } else if (content.includes('success') && content.includes('tags_suggested')) {
+                  // Final JSON result - start validation (we'll complete it in onComplete)
+                  workflowUI.setStepInProgress(5); // Start validation
+                  workflowUI.addLogMessage('Processing final results...', 'info');
                 }
-              } else if (content.includes('Validation Complete') || content.includes('validation')) {
-                if (!workflowSteps.validation) {
-                  workflowSteps.validation = true;
-                  progressPercent = 95;
-                  streamUI.updateProgress(progressPercent, 'Validation complete');
-                  streamUI.addUpdate('Tag validation complete', 'success');
+
+                // Show a preview of the message content in the log
+                const preview = content.substring(0, 120).replace(/\n/g, ' ').trim();
+                if (preview && !content.includes('Process this content')) {
+                  workflowUI.addLogMessage(preview, 'info');
                 }
-              } else if (content.includes('Raw Content Workflow Setup')) {
-                streamUI.addUpdate('Workflow initialized', 'info');
               }
-
-              // Show a preview of the message (first 100 chars)
-              const preview = content.substring(0, 100).replace(/\n/g, ' ');
-              if (preview && !content.includes('Process this content')) {
-                streamUI.addUpdate(preview, 'info');
-              }
-            }
-          }
-
-          // Also check for specific state properties to update progress
-          if (chunk.data.themeExtractionResult && !workflowSteps.themeExtraction) {
-            workflowSteps.themeExtraction = true;
-            progressPercent = 40;
-            streamUI.updateProgress(progressPercent, 'Themes extracted');
-          }
-          if (chunk.data.tagCandidatesResult && !workflowSteps.tagRetrieval) {
-            workflowSteps.tagRetrieval = true;
-            progressPercent = 70;
-            streamUI.updateProgress(progressPercent, 'Candidates retrieved');
-          }
-          if (chunk.data.classificationResult && !workflowSteps.classification) {
-            workflowSteps.classification = true;
-            progressPercent = 85;
-            streamUI.updateProgress(progressPercent, 'Tags classified');
+            });
           }
         } else if (chunk.event === 'updates' && chunk.data) {
           // Node updates during workflow
           const nodeNames = Object.keys(chunk.data);
           nodeNames.forEach((nodeName) => {
-            streamUI.addUpdate(`Processing node: ${nodeName}`, 'info');
+            workflowUI.addLogMessage(`Processing node: ${nodeName}`, 'info');
           });
         }
       },
@@ -890,8 +1221,11 @@ function createStreamingUI() {
         // eslint-disable-next-line no-console
         console.log('Final state:', finalState);
 
-        streamUI.complete();
-        streamUI.addUpdate('Stream completed successfully', 'success');
+        workflowUI.complete();
+        workflowUI.addLogMessage('Stream completed successfully', 'success');
+
+        // Mark validation step as complete since we got results
+        workflowUI.setStepComplete(5);
 
         // Extract and display tags from final state
         if (finalState) {
@@ -905,12 +1239,10 @@ function createStreamingUI() {
           // Create UI elements to display the extracted tags
           createTagUI(tagData);
 
-          // Remove progress UI after a delay
-          setTimeout(() => {
-            streamUI.container.remove();
-          }, 3000);
+          // Keep workflow UI visible for user to see completion
+          workflowUI.addLogMessage('Tag extraction complete - results displayed below', 'success');
         } else {
-          streamUI.addUpdate('Warning: No final state received', 'error');
+          workflowUI.addLogMessage('Warning: No final state received', 'error');
         }
       },
       // onError callback - called if stream fails
@@ -920,8 +1252,8 @@ function createStreamingUI() {
         // eslint-disable-next-line no-console
         console.error('Error:', error);
 
-        streamUI.error(error.message);
-        streamUI.addUpdate(`Error: ${error.message}`, 'error');
+        workflowUI.error(error.message);
+        workflowUI.addLogMessage(`Error: ${error.message}`, 'error');
       },
     );
   } catch (error) {
@@ -930,8 +1262,8 @@ function createStreamingUI() {
     // eslint-disable-next-line no-console
     console.error('Error:', error);
 
-    streamUI.error(error.message);
-    streamUI.addUpdate(`Failed to initialize: ${error.message}`, 'error');
+    workflowUI.error(error.message);
+    workflowUI.addLogMessage(`Failed to initialize: ${error.message}`, 'error');
 
     // Show error in main UI
     const errorContainer = document.createElement('div');

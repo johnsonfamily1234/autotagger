@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "../.."
+		},
+		{
+			"path": "../../../autotagger-v2-poc"
+		},
+		{
+			"path": "../../../autotagger-v2-fe"
+		}
+	],
+	"settings": {}
+}
